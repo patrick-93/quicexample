@@ -30,7 +30,10 @@ target_include_directories(
 
 add_executable(
 	qclient
-	src/quic/server.c
+	src/quic/client/client.c
+	src/quic/client/client_conn_callback.c
+	src/quic/client/client_stream_callback.c
+	src/quic/client/client_send.c
 )
 
 target_link_libraries(
