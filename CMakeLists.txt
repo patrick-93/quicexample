@@ -24,6 +24,23 @@ target_link_libraries(
 
 target_include_directories(
 	qserver PRIVATE 
-    ${msquic_headers} 
-    ${NUMA_INCLUDE_DIR}
+  ${msquic_headers} 
+  ${NUMA_INCLUDE_DIR}
+)
+
+add_executable(
+	qclient
+	src/quic/server.c
+)
+
+target_link_libraries(
+	qclient PRIVATE 
+	msquic 
+	-Wl,--whole-archive NUMA::numa -Wl,--no-whole-archive
+)
+
+target_include_directories(
+	qclient PRIVATE 
+	${msquic_headers} 
+  ${NUMA_INCLUDE_DIR}
 )
