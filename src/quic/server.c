@@ -39,9 +39,11 @@ void quicserver_run(QuicServer *server) {
     printf("\nShutting down server...\n");
 }
 
-// connection callback function
-QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
-                                   QUIC_CONNECTION_EVENT *event) {
+// stream callback function, not sure where this is supposed to go yet
+QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
+                                     QUIC_STREAM_EVENT *event) {
+
+    printf("stream_callback: fired\n");
     QuicServer *server = (QuicServer *)ctx;
 
     if (!server) {
@@ -49,8 +51,65 @@ QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
     }
 
     switch (event->Type) {
+    case QUIC_STREAM_EVENT_START_COMPLETE:
+        printf("stream_callback: Stream start complete\n");
+        break;
+
+    case QUIC_STREAM_EVENT_RECEIVE:
+        printf("stream_callback: Received %lu bytes on stream\n",
+               event->RECEIVE.TotalBufferLength);
+
+        // Echo the received data back to client
+        for (uint32_t i = 0; i < event->RECEIVE.BufferCount; ++i) {
+            const QUIC_BUFFER *Buffer = &event->RECEIVE.Buffers[i];
+            printf("Data: %.*s\n", (int)Buffer->Length, (char *)Buffer->Buffer);
+
+            // Send echo response
+            QUIC_BUFFER SendBuffer = {Buffer->Length, Buffer->Buffer};
+            server->MsQuic->StreamSend(Stream, &SendBuffer, 1,
+                                       QUIC_SEND_FLAG_NONE, NULL);
+        }
+        break;
+
+    case QUIC_STREAM_EVENT_SEND_COMPLETE:
+        printf("stream_callback: Stream send complete\n");
+        free(event->SEND_COMPLETE.ClientContext);
+        break;
+
+    case QUIC_STREAM_EVENT_PEER_SEND_SHUTDOWN:
+        printf("stream_callback: Peer shut down stream send\n");
+        break;
+
+    case QUIC_STREAM_EVENT_PEER_SEND_ABORTED:
+        printf("stream_callback: Peer aborted stream send\n");
+        break;
+
+    case QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE:
+        printf("stream_callback: Stream shutdown complete\n");
+        server->MsQuic->StreamClose(Stream);
+        break;
+
+    default:
+        break;
+    }
+
+    return QUIC_STATUS_SUCCESS;
+}
+
+// connection callback function
+QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
+                                   QUIC_CONNECTION_EVENT *event) {
+    printf("conn_callback: fired\n");
+    QuicServer *server = (QuicServer *)ctx;
+
+    if (!server) {
+        printf("conn_callback: failed to cast ctx into QuicServer*\n");
+        return QUIC_STATUS_INVALID_PARAMETER;
+    }
+
+    switch (event->Type) {
     case QUIC_CONNECTION_EVENT_CONNECTED:
-        printf("Client connected successfully\n");
+        printf("conn_callback: Client connected successfully\n");
         server->MsQuic->ConnectionSendResumptionTicket(
             conn, QUIC_SEND_RESUMPTION_FLAG_NONE, 0, NULL);
         break;
@@ -58,30 +117,28 @@ QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
     case QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_TRANSPORT:
         if (event->SHUTDOWN_INITIATED_BY_TRANSPORT.Status ==
             QUIC_STATUS_CONNECTION_IDLE) {
-            printf("Connection idle timeout\n");
+            printf("conn_callback: Connection idle timeout\n");
         } else {
-            printf("Connection shutdown by transport, 0x%x\n",
+            printf("conn_callback: Connection shutdown by transport, 0x%x\n",
                    event->SHUTDOWN_INITIATED_BY_TRANSPORT.Status);
         }
         break;
 
     case QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_PEER:
-        printf("Connection shutdown by peer, 0x%llu\n",
+        printf("conn_callback: Connection shutdown by peer, 0x%llu\n",
                (unsigned long long)event->SHUTDOWN_INITIATED_BY_PEER.ErrorCode);
         break;
 
     case QUIC_CONNECTION_EVENT_SHUTDOWN_COMPLETE:
-        printf("Connection shutdown complete\n");
+        printf("conn_callback: Connection shutdown complete\n");
         server->MsQuic->ConnectionClose(conn);
         break;
 
     case QUIC_CONNECTION_EVENT_PEER_STREAM_STARTED:
-        printf("Peer started new stream\n");
-        /*
-server->MsQuic->StreamSetCallbackHandler(
-Event->PEER_STREAM_STARTED.Stream, (void *)ServerStreamCallback,
-server);
-        */
+        printf("conn_callback: Peer started new stream\n");
+        server->MsQuic->SetCallbackHandler(event->PEER_STREAM_STARTED.Stream,
+                                           stream_callback, server);
+
         break;
 
     case QUIC_CONNECTION_EVENT_RESUMED:
@@ -104,11 +161,27 @@ QUIC_STATUS listen_callback(HQUIC listener, void *ctx,
         return QUIC_STATUS_INVALID_PARAMETER;
     }
 
+    // set status to bad, returning a QUIC_STATUS_SUCCESS tells MsQuic
+    // something about connection is accepted I think?
     QUIC_STATUS status = QUIC_STATUS_NOT_SUPPORTED;
+
+    // handle the available event types
     switch (event->Type) {
+
+    // new connection event
     case QUIC_LISTENER_EVENT_NEW_CONNECTION:
         printf("listen_callback: new connection\n");
-        server->MsQuic->SetCallbackHandler();
+
+        // set the callback handler for the connection
+        server->MsQuic->SetCallbackHandler(event->NEW_CONNECTION.Connection,
+                                           conn_callback, server);
+
+        status = server->MsQuic->ConnectionSetConfiguration(
+            event->NEW_CONNECTION.Connection, server->Configuration);
+        if (status != 0) {
+            return status;
+        }
+
         status = QUIC_STATUS_SUCCESS;
         break;
     case QUIC_LISTENER_EVENT_STOP_COMPLETE:
@@ -118,60 +191,6 @@ QUIC_STATUS listen_callback(HQUIC listener, void *ctx,
     }
 
     return status;
-}
-
-// stream callback function, not sure where this is supposed to go yet
-QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *Context,
-                                     QUIC_STREAM_EVENT *Event) {
-    QuicServer *server = (QuicServer *)Context;
-
-    if (!server) {
-        return QUIC_STATUS_INVALID_PARAMETER;
-    }
-
-    switch (Event->Type) {
-    case QUIC_STREAM_EVENT_START_COMPLETE:
-        printf("Stream start complete\n");
-        break;
-
-    case QUIC_STREAM_EVENT_RECEIVE:
-        printf("Received %lu bytes on stream\n",
-               Event->RECEIVE.TotalBufferLength);
-
-        // Echo the received data back to client
-        for (uint32_t i = 0; i < Event->RECEIVE.BufferCount; ++i) {
-            const QUIC_BUFFER *Buffer = &Event->RECEIVE.Buffers[i];
-            printf("Data: %.*s\n", (int)Buffer->Length, (char *)Buffer->Buffer);
-
-            // Send echo response
-            QUIC_BUFFER SendBuffer = {Buffer->Length, Buffer->Buffer};
-            server->MsQuic->StreamSend(Stream, &SendBuffer, 1,
-                                       QUIC_SEND_FLAG_NONE, NULL);
-        }
-        break;
-
-    case QUIC_STREAM_EVENT_SEND_COMPLETE:
-        printf("Stream send complete\n");
-        break;
-
-    case QUIC_STREAM_EVENT_PEER_SEND_SHUTDOWN:
-        printf("Peer shut down stream send\n");
-        break;
-
-    case QUIC_STREAM_EVENT_PEER_SEND_ABORTED:
-        printf("Peer aborted stream send\n");
-        break;
-
-    case QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE:
-        printf("Stream shutdown complete\n");
-        server->MsQuic->StreamClose(Stream);
-        break;
-
-    default:
-        break;
-    }
-
-    return QUIC_STATUS_SUCCESS;
 }
 
 int quicserver_start(QuicServer *server) {
