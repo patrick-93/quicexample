@@ -1,0 +1,29 @@
+# CMakeLists.txt netfun
+
+cmake_minimum_required(VERSION 3.10)
+project(quicexample LANGUAGES C)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(FetchContent)
+include(ExternalProject)
+set(BUILD_SHARED_LIBS OFF)
+
+include( ${PROJECT_SOURCE_DIR}/cmake/msquic.cmake )
+include( ${PROJECT_SOURCE_DIR}/cmake/numa.cmake )
+
+add_executable(
+	qserver
+	src/quic/server.c
+)
+
+target_link_libraries(
+	qserver PRIVATE 
+	msquic 
+	-Wl,--whole-archive NUMA::numa -Wl,--no-whole-archive
+)
+
+target_include_directories(
+	qserver PRIVATE 
+    ${msquic_headers} 
+    ${NUMA_INCLUDE_DIR}
+)
