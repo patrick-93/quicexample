@@ -211,10 +211,8 @@ int quicserver_start(QuicServer *server) {
     }
 
     // make the certificate struct
-    QUIC_CERTIFICATE_FILE cert = {
-        // .CertificateFile = "/home/patrick/quic_certs/server.cert",
-        .CertificateFile = getenv("QUIC_CERT"),
-        .PrivateKeyFile = getenv("QUIC_KEY")};
+    QUIC_CERTIFICATE_FILE cert = {.CertificateFile = getenv("QUIC_CERT"),
+                                  .PrivateKeyFile = getenv("QUIC_KEY")};
 
     // set up the tls config
     QUIC_CREDENTIAL_CONFIG cred_config = {0};
