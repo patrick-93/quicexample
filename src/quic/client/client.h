@@ -8,6 +8,7 @@ typedef struct QuicClient {
     const QUIC_API_TABLE *MsQuic;
     HQUIC Registration;
     HQUIC Configuration;
+    const char *alpn;
     uint16_t port;
 
 } QuicClient;
