@@ -100,8 +100,12 @@ int main(void) {
                                             PORT);
     if (status != QUIC_STATUS_SUCCESS) {
         printf("MsQuic->ConnectionStart failed, status = %d\n", status);
-        return status;
+        // return status;
     }
 
     printf("qclient started\n");
+    while (1) {
+        printf("while loop\n");
+        sleep(3);
+    }
 }

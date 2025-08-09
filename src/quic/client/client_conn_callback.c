@@ -8,6 +8,7 @@ QUIC_STATUS client_conn_callback(HQUIC conn, void *ctx,
         printf("client_conn_callback: failed to cast ctx to QuicClient*\n");
         return QUIC_STATUS_INVALID_PARAMETER;
     }
+
     if (event->Type == QUIC_CONNECTION_EVENT_CONNECTED) {
         // const char *SslKeyLogFile = getenv(SslKeyLogEnvVar);
         // if (SslKeyLogFile != NULL) {
