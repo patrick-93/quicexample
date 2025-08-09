@@ -33,6 +33,7 @@ void quicserver_run(QuicServer *server) {
 
     // Keep the server running
     while (server->running) {
+        printf("server is still running\n");
         sleep(10);
     }
 
@@ -44,6 +45,7 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
                                      QUIC_STREAM_EVENT *event) {
 
     printf("stream_callback: fired\n");
+    QUIC_STATUS status = QUIC_STATUS_SUCCESS;
     QuicServer *server = (QuicServer *)ctx;
 
     if (!server) {
@@ -65,15 +67,35 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
             printf("Data: %.*s\n", (int)Buffer->Length, (char *)Buffer->Buffer);
 
             // Send echo response
-            QUIC_BUFFER SendBuffer = {Buffer->Length, Buffer->Buffer};
-            server->MsQuic->StreamSend(Stream, &SendBuffer, 1,
-                                       QUIC_SEND_FLAG_NONE, NULL);
+            // QUIC_BUFFER SendBuffer = {Buffer->Length, Buffer->Buffer};
+
+            uint8_t *copied_data = malloc(Buffer->Length);
+            if (!copied_data) {
+                printf("stream_callback: failed to allocate memory for send "
+                       "buffer\n");
+                return QUIC_STATUS_OUT_OF_MEMORY;
+            }
+            memcpy(copied_data, Buffer->Buffer, Buffer->Length);
+            QUIC_BUFFER SendBuffer = {.Length = Buffer->Length,
+                                      .Buffer = copied_data};
+            status = server->MsQuic->StreamSend(
+                Stream, &SendBuffer, 1, QUIC_SEND_FLAG_NONE, copied_data);
+            if (QUIC_FAILED(status)) {
+                printf("stream_callback: StreamSend failed: 0x%x\n", status);
+                free(copied_data);
+                return status;
+            }
         }
         break;
 
     case QUIC_STREAM_EVENT_SEND_COMPLETE:
         printf("stream_callback: Stream send complete\n");
-        free(event->SEND_COMPLETE.ClientContext);
+
+        // free the malloc'ed buffer created in event QUIC_STREAM_EVENT_RECEIVE
+        // if it's not null
+        if (event->SEND_COMPLETE.ClientContext) {
+            free(event->SEND_COMPLETE.ClientContext);
+        }
         break;
 
     case QUIC_STREAM_EVENT_PEER_SEND_SHUTDOWN:
@@ -90,6 +112,7 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
         break;
 
     default:
+        printf("stream_callback: hit default event case\n");
         break;
     }
 
@@ -146,6 +169,7 @@ QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
         break;
 
     default:
+        printf("conn_callback: unhandled event type = %d\n", event->Type);
         break;
     }
 
@@ -155,6 +179,7 @@ QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
 // listener callback function, used in quicserver_start
 QUIC_STATUS listen_callback(HQUIC listener, void *ctx,
                             QUIC_LISTENER_EVENT *event) {
+    printf("listener callback fired\n");
     QuicServer *server = (QuicServer *)ctx;
     if (!server) {
         printf("listen_callback: failed to cast ctx to QuicServer*\n");
