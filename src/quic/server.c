@@ -76,10 +76,16 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
                 return QUIC_STATUS_OUT_OF_MEMORY;
             }
             memcpy(copied_data, Buffer->Buffer, Buffer->Length);
-            QUIC_BUFFER SendBuffer = {.Length = Buffer->Length,
-                                      .Buffer = copied_data};
+            QUIC_BUFFER *SendBuffer = malloc(sizeof(QUIC_BUFFER));
+            SendBuffer->Length = Buffer->Length;
+            SendBuffer->Buffer = copied_data;
+
+            /*
+QUIC_BUFFER SendBuffer = {.Length = Buffer->Length,
+                  .Buffer = copied_data};
+            */
             status = server->MsQuic->StreamSend(
-                Stream, &SendBuffer, 1, QUIC_SEND_FLAG_NONE, copied_data);
+                Stream, SendBuffer, 1, QUIC_SEND_FLAG_NONE, SendBuffer);
             if (QUIC_FAILED(status)) {
                 printf("stream_callback: StreamSend failed: 0x%x\n", status);
                 free(copied_data);
@@ -94,7 +100,17 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
         // free the malloc'ed buffer created in event QUIC_STREAM_EVENT_RECEIVE
         // if it's not null
         if (event->SEND_COMPLETE.ClientContext) {
-            free(event->SEND_COMPLETE.ClientContext);
+            // free(event->SEND_COMPLETE.ClientContext);
+            QUIC_BUFFER *buf =
+                (QUIC_BUFFER *)event->SEND_COMPLETE.ClientContext;
+            printf("stream_callback: attempting to free buffer: length = %u, "
+                   "Buffer = %p\n",
+                   buf->Length, buf->Buffer);
+            if (buf->Buffer) {
+                free(buf->Buffer);
+            }
+
+            free(buf);
         }
         break;
 
