@@ -28,6 +28,9 @@ target_include_directories(
   ${NUMA_INCLUDE_DIR}
 )
 
+target_compile_options(qserver PRIVATE -g)
+target_link_options(qserver PRIVATE -fsanitize=address)
+
 add_executable(
 	qclient
 	src/quic/client/client.c
@@ -47,3 +50,7 @@ target_include_directories(
 	${msquic_headers} 
   ${NUMA_INCLUDE_DIR}
 )
+
+target_compile_options(qclient PRIVATE -g)
+target_link_options(qclient  PRIVATE -fsanitize=address)
+
