@@ -57,7 +57,19 @@ for (uint32_t i = 0; i < event->RECEIVE.BufferCount; ++i) {
         // free the malloc'ed buffer created in event QUIC_STREAM_EVENT_RECEIVE
         // if it's not null
         if (event->SEND_COMPLETE.ClientContext) {
-            free(event->SEND_COMPLETE.ClientContext);
+            QUIC_BUFFER *buf =
+                (QUIC_BUFFER *)event->SEND_COMPLETE.ClientContext;
+            printf("Freeing buffer: Length=%u, Buffer=%p\n", buf->Length,
+                   buf->Buffer);
+
+            // Free the message data
+            if (buf->Buffer) {
+                free(buf->Buffer);
+            }
+
+            // Free the buffer structure itself
+            free(buf);
+            // free(event->SEND_COMPLETE.ClientContext);
         }
         break;
 

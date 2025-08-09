@@ -3,8 +3,7 @@
 void ClientSend(QuicClient *client, HQUIC Connection) {
     QUIC_STATUS Status;
     HQUIC Stream = NULL;
-    uint8_t *SendBufferRaw;
-    QUIC_BUFFER *SendBuffer;
+    char *msg = NULL;
 
     //
     // Create/allocate a new bidirectional stream. The stream is just allocated
@@ -33,21 +32,31 @@ void ClientSend(QuicClient *client, HQUIC Connection) {
     //
     // Allocates and builds the buffer to send over the stream.
     //
-    char temp_msg[] = "hello from client";
-    char *msg = calloc(sizeof(temp_msg) + 1, sizeof(char));
-    QUIC_BUFFER buf = {.Length = sizeof(temp_msg), .Buffer = (uint8_t *)msg};
+    const char temp_msg[] = "hello from client";
+    size_t msg_len = strlen(temp_msg); // Use strlen for actual length
 
-    /*
-SendBufferRaw = (uint8_t *)malloc(sizeof(QUIC_BUFFER) + SendBufferLength);
-if (SendBufferRaw == NULL) {
-    printf("SendBuffer allocation failed!\n");
-    Status = QUIC_STATUS_OUT_OF_MEMORY;
-    goto Error;
-}
-SendBuffer = (QUIC_BUFFER *)SendBufferRaw;
-SendBuffer->Buffer = SendBufferRaw + sizeof(QUIC_BUFFER);
-SendBuffer->Length = SendBufferLength;
-    */
+    msg = malloc(msg_len + 1); // +1 for null terminator
+    if (msg == NULL) {
+        printf("Message buffer allocation failed!\n");
+        Status = QUIC_STATUS_OUT_OF_MEMORY;
+        goto Error;
+    }
+
+    strcpy(msg, temp_msg);
+    printf("msg = %s (len=%zu)\n", msg, msg_len);
+
+    // Allocate the QUIC_BUFFER on the heap to ensure it stays valid
+    QUIC_BUFFER *buf = malloc(sizeof(QUIC_BUFFER));
+    if (buf == NULL) {
+        printf("Buffer structure allocation failed!\n");
+        Status = QUIC_STATUS_OUT_OF_MEMORY;
+        goto Error;
+    }
+
+    buf->Length = (uint32_t)msg_len; // Cast to uint32_t explicitly
+    buf->Buffer = (uint8_t *)msg;
+
+    printf("Buffer details: Length=%u, Buffer=%p\n", buf->Length, buf->Buffer);
 
     printf("[strm][%p] Sending data...\n", Stream);
 
@@ -57,14 +66,21 @@ SendBuffer->Length = SendBufferLength;
     // the stream is shut down (in the send direction) immediately after.
     //
     if (QUIC_FAILED(Status = client->MsQuic->StreamSend(
-                        Stream, &buf, 1, QUIC_SEND_FLAG_FIN, msg))) {
+                        Stream, buf, 1, QUIC_SEND_FLAG_FIN, buf))) {
         printf("StreamSend failed, 0x%x!\n", Status);
-        free(SendBufferRaw);
         goto Error;
     }
     printf("after StreamSend\n");
 
+    // If we reach here successfully, both msg and buf will be freed in the
+    // stream callback when QUIC_STREAM_EVENT_SEND_COMPLETE is received
+    return;
+
 Error:
+    // Clean up on error
+    if (msg) {
+        free(msg);
+    }
 
     if (QUIC_FAILED(Status)) {
         client->MsQuic->ConnectionShutdown(
