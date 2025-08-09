@@ -48,7 +48,7 @@ target_link_libraries(
 target_include_directories(
 	qclient PRIVATE 
 	${msquic_headers} 
-  ${NUMA_INCLUDE_DIR}
+	${NUMA_INCLUDE_DIR}
 )
 
 target_compile_options(qclient PRIVATE -g)
