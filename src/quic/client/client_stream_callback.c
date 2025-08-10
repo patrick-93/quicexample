@@ -17,8 +17,9 @@ QUIC_STATUS client_stream_callback(HQUIC stream, void *ctx,
         break;
 
     case QUIC_STREAM_EVENT_RECEIVE:
-        printf("client_stream_callback: Received %lu bytes on stream\n",
-               event->RECEIVE.TotalBufferLength);
+        printf("client_stream_callback: Received %lu bytes on stream, buffer "
+               "count = %u\n",
+               event->RECEIVE.TotalBufferLength, event->RECEIVE.BufferCount);
 
         // Echo the received data back to client
         /*
