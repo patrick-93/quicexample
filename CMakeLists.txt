@@ -13,7 +13,9 @@ include( ${PROJECT_SOURCE_DIR}/cmake/numa.cmake )
 
 add_executable(
 	qserver
-	src/quic/server.c
+	src/quic/server/server.c
+	src/quic/server/server_callbacks.c
+	src/quic/common.c
 )
 
 target_link_libraries(
@@ -37,6 +39,7 @@ add_executable(
 	src/quic/client/client_conn_callback.c
 	src/quic/client/client_stream_callback.c
 	src/quic/client/client_send.c
+	src/quic/common.c
 )
 
 target_link_libraries(
