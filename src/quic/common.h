@@ -11,6 +11,7 @@ typedef struct req_hostname_msg {
 } req_hostname_msg;
 
 typedef struct {
+    // to do - fill me out
 } req_data_msg;
 
 typedef struct {
@@ -28,6 +29,7 @@ typedef struct {
 } reply_hostname_msg;
 
 typedef struct {
+    // to do - fill me out
 } reply_data_msg;
 
 typedef struct {
