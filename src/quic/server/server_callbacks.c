@@ -1,14 +1,129 @@
 #include "../common.h"
 #include "server.h"
+#include <pthread.h>
 
-QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
+QUIC_STATUS qserver_new_client(QuicServer *server, HQUIC conn) {
+    // create the client connection struct and add the connection
+    ClientConn *client = calloc(1, sizeof(ClientConn));
+    if (!client) {
+        printf("failed to allocate memory for ClientConn*\n");
+        goto Error;
+    }
+
+    QUIC_UINT62 id1;
+    int result = get_stream_id(server->MsQuic, client->state_stream, &id1);
+    printf("stream id right after allocating = %lu, stream = [%p]\n", id1,
+           client->state_stream);
+
+    client->conn = conn;
+    pthread_mutex_init(&client->mu, NULL);
+
+    // create the server_stream_ctx used to pass ctx to the stream callback
+    server_stream_ctx *ctx = calloc(1, sizeof(server_stream_ctx));
+    if (!ctx) {
+        printf("failed to allocate memory for server_stream_ctx*\n");
+        goto Error;
+    }
+    ctx->client = client;
+    ctx->server = server;
+    ctx->type = QSERVER_STREAM_TYPE_STATE;
+
+    // add the client struct to the server's list of clients and set
+    // the client's server_idx field
+    server->clients[server->client_count] = client;
+    client->server_idx = server->client_count;
+
+    // increment the server's client_count
+    server->client_count++;
+
+    // call open stream
+    QUIC_STATUS status =
+        server->MsQuic->StreamOpen(conn, QUIC_STREAM_OPEN_FLAG_NONE,
+                                   stream_callback, ctx, &client->state_stream);
+    if (QUIC_FAILED(status)) {
+        printf("qserver failed to open stream, status = %u\n", status);
+        goto Error;
+    }
+
+    printf("debug | after StreamOpen, status = %d\n", status);
+
+    // call stream start
+    status = server->MsQuic->StreamStart(client->state_stream,
+                                         QUIC_STREAM_START_FLAG_NONE);
+    if (QUIC_FAILED(status)) {
+        printf("qserver failed to start stream, status = %u\n", status);
+        goto Error;
+    }
+    QUIC_UINT62 id;
+    result = get_stream_id(server->MsQuic, client->state_stream, &id);
+
+    printf("debug | after StreamStart, status = %d, stream id = %lu, stream = "
+           "[%p]\n",
+           status, id, client->state_stream);
+
+    // call stream send
+    req_msg *msg = malloc(sizeof(req_msg));
+    if (!msg) {
+        printf("qserver: malloc failed allocating req_msg\n");
+        status = QUIC_STATUS_OUT_OF_MEMORY;
+        goto Error;
+    }
+
+    printf("debug | after malloc of req_msg, status = %d\n", status);
+    msg->type = REQ_MSG_HOSTNAME;
+    msg->req_hostname_msg.maxlen = 64;
+
+    QUIC_BUFFER *buf = malloc(sizeof(QUIC_BUFFER));
+    if (!buf) {
+        printf("qserver: malloc failed\n");
+        status = QUIC_STATUS_OUT_OF_MEMORY;
+        goto Error;
+    }
+
+    printf("debug | after malloc of quic buffer, status = %d\n", status);
+
+    buf->Length = sizeof(req_msg);
+    buf->Buffer = (uint8_t *)msg;
+
+    status = server->MsQuic->StreamSend(client->state_stream, buf, 1,
+                                        QUIC_SEND_FLAG_NONE, buf);
+    if (QUIC_FAILED(status)) {
+        printf("failed to send req_hostname_msg, status = %u\n", status);
+        goto Error;
+    }
+    printf("debug | after StreamSend, status = %d\n", status);
+    return status;
+
+Error:
+    printf("qserver_new_client hit error: status = %d\n", status);
+    server->MsQuic->StreamClose(client->state_stream);
+    server->MsQuic->ConnectionClose(conn);
+    if (client) {
+        free(client);
+    }
+
+    if (buf) {
+        free(buf);
+    }
+
+    if (msg) {
+        free(msg);
+    }
+
+    if (ctx) {
+        free(ctx);
+    }
+
+    return status;
+}
+
+QUIC_STATUS QUIC_API stream_callback(HQUIC stream, void *ctx,
                                      QUIC_STREAM_EVENT *event) {
-
-    printf("stream_callback: fired\n");
+    printf("\nstream_callback: fired, stream = [%p]\n", stream);
     QUIC_STATUS status = QUIC_STATUS_SUCCESS;
-    QuicServer *server = (QuicServer *)ctx;
+    server_stream_ctx *stream_ctx = (server_stream_ctx *)ctx;
 
-    if (!server) {
+    if (!stream_ctx) {
         printf("stream_callback: failed to cast ctx to QuicServer*\n");
         return QUIC_STATUS_INVALID_PARAMETER;
     }
@@ -26,34 +141,63 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
         // Echo the received data back to client
         for (uint32_t i = 0; i < event->RECEIVE.BufferCount; ++i) {
             const QUIC_BUFFER *Buffer = &event->RECEIVE.Buffers[i];
-            printf("Data: %.*s\n", (int)Buffer->Length, (char *)Buffer->Buffer);
-
-            // Send echo response
-            // QUIC_BUFFER SendBuffer = {Buffer->Length, Buffer->Buffer};
-
-            uint8_t *copied_data = malloc(Buffer->Length);
-            if (!copied_data) {
-                printf("stream_callback: failed to allocate memory for send "
-                       "buffer\n");
-                return QUIC_STATUS_OUT_OF_MEMORY;
-            }
-            memcpy(copied_data, Buffer->Buffer, Buffer->Length);
-            QUIC_BUFFER *SendBuffer = malloc(sizeof(QUIC_BUFFER));
-            SendBuffer->Length = Buffer->Length;
-            SendBuffer->Buffer = copied_data;
-
-            status = server->MsQuic->StreamSend(
-                Stream, SendBuffer, 1, QUIC_SEND_FLAG_NONE, SendBuffer);
-            if (QUIC_FAILED(status)) {
-                printf("stream_callback: StreamSend failed: 0x%x\n", status);
-                free(copied_data);
+            // printf("Data: %.*s\n", (int)Buffer->Length, (char
+            // *)Buffer->Buffer);
+            reply_msg *msg = (reply_msg *)Buffer->Buffer;
+            if (!msg) {
+                printf(
+                    "stream_callback: failed to cast buffer into reply_msg*\n");
+                status = QUIC_STATUS_INVALID_PARAMETER;
                 return status;
             }
+
+            if (msg->type == REPLY_MSG_HOSTNAME) {
+
+                printf("stream_callback: received REPLY_HOSTNAME msg, hostname "
+                       "= %s\n",
+                       msg->reply_hostname_msg.hostname);
+
+                // get the length of the hostname and allocate space in the
+                // ClientConn struct's hostname field
+                size_t hostname_len = strlen(msg->reply_hostname_msg.hostname);
+                stream_ctx->client->hostname =
+                    calloc(hostname_len + 1, sizeof(char));
+                if (!stream_ctx->client->hostname) {
+                    printf("stream_callback: failed to allocate memory for "
+                           "hostname\n");
+                    status = QUIC_STATUS_OUT_OF_MEMORY;
+                    break;
+                }
+
+                // copy the hostname into the ClientConn.hostname field
+                char *result =
+                    strncpy(stream_ctx->client->hostname,
+                            msg->reply_hostname_msg.hostname, hostname_len);
+                if (!result) {
+                    printf("stream_callback: strncpy of hostname failed\n");
+                }
+            } else if (msg->type == REPLY_MSG_DATA) {
+                uint32_t count = msg->reply_data_msg.reply_count;
+                stream_ctx->client->state_waiting = 0;
+                printf("stream_callback: received REPLY_MSG_DATA, setting "
+                       "state_waiting to 0, count = %u\n",
+                       count);
+            }
         }
+        // stream_ctx->server->MsQuic->StreamReceiveComplete(stream, TRUE);
         break;
 
     case QUIC_STREAM_EVENT_SEND_COMPLETE:
         printf("stream_callback: Stream send complete\n");
+
+        status =
+            stream_ctx->server->MsQuic->StreamReceiveSetEnabled(stream, TRUE);
+        printf("status after StreamREceiveSetEnabled: %u\n", status);
+        if (QUIC_FAILED(status)) {
+            printf("client_stream_callback: StreamReceiveSetEnabled failed, "
+                   "status = %u\n",
+                   status);
+        }
 
         // free the malloc'ed buffer created in event QUIC_STREAM_EVENT_RECEIVE
         // if it's not null
@@ -64,7 +208,23 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
             printf("stream_callback: attempting to free buffer: length = %u, "
                    "Buffer = %p\n",
                    buf->Length, buf->Buffer);
+
             if (buf->Buffer) {
+                req_msg *msg = (req_msg *)buf->Buffer;
+                switch (msg->type) {
+                case REQ_MSG_HOSTNAME:
+                    printf("stream_callback: freeing req_msg with type "
+                           "REQ_MSG_HOSTNAME\n");
+                    break;
+                case REQ_MSG_DATA:
+                    printf("stream_callback: freeing req_msg with type "
+                           "REQ_MSG_DATA\n");
+                    break;
+                default:
+                    printf("stream_callback: freeing req_msg with unhandled "
+                           "type: type = %d\n",
+                           msg->type);
+                }
                 free(buf->Buffer);
             }
 
@@ -82,11 +242,13 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
 
     case QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE:
         printf("stream_callback: Stream shutdown complete\n");
-        server->MsQuic->StreamClose(Stream);
+        if (stream) {
+            stream_ctx->server->MsQuic->StreamClose(stream);
+        }
         break;
 
     default:
-        printf("stream_callback: hit default event case\n");
+        printf("stream_callback: unhandled event type: %d\n", event->Type);
         break;
     }
 
@@ -96,7 +258,7 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC Stream, void *ctx,
 // connection callback function
 QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
                                    QUIC_CONNECTION_EVENT *event) {
-    printf("conn_callback: fired\n");
+    printf("\nconn_callback: fired, conn = [%p]\n", conn);
     QuicServer *server = (QuicServer *)ctx;
 
     QUIC_STATUS status = QUIC_STATUS_SUCCESS;
@@ -128,6 +290,7 @@ QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
         }
 
         printf("conn_callback: Client [%s] connected successfully\n", remote);
+        status = qserver_new_client(server, conn);
         break;
 
     case QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_TRANSPORT:
@@ -151,9 +314,8 @@ QUIC_STATUS QUIC_API conn_callback(HQUIC conn, void *ctx,
         break;
 
     case QUIC_CONNECTION_EVENT_PEER_STREAM_STARTED:
-        printf("conn_callback: Peer started new stream\n");
-        server->MsQuic->SetCallbackHandler(event->PEER_STREAM_STARTED.Stream,
-                                           stream_callback, server);
+        printf("conn_callback: Peer started new stream, THIS IS AN ERROR AND "
+               "SHOULD NOT HAPPEN\n");
 
         break;
 
@@ -188,7 +350,8 @@ QUIC_STATUS listen_callback(HQUIC listener, void *ctx,
 
     // new connection event
     case QUIC_LISTENER_EVENT_NEW_CONNECTION:
-        printf("listen_callback: new connection\n");
+        printf("listen_callback: new connection, conn = [%p]\n",
+               event->NEW_CONNECTION.Connection);
 
         // set the callback handler for the connection
         server->MsQuic->SetCallbackHandler(event->NEW_CONNECTION.Connection,

@@ -1,4 +1,6 @@
 #include "client.h"
+#include "../common.h"
+
 #include <stdio.h>
 
 #define PORT 9977
@@ -10,6 +12,7 @@ int main(void) {
     // create client
     QuicClient client = {0};
     client.port = PORT;
+    client.opts.hostname = "client01.example.com";
 
     // open the api handle
     QUIC_STATUS status = MsQuicOpen2(&client.MsQuic);
@@ -83,7 +86,32 @@ int main(void) {
 
     printf("qclient started\n");
     while (1) {
-        printf("while loop\n");
+        if (client.conn) {
+            QUIC_STATISTICS stats = {0};
+            int result = get_conn_stats(client.MsQuic, client.conn, &stats);
+            if (QUIC_FAILED(result)) {
+                printf("get_conn_stats failed, returned %d\n", result);
+            }
+            printf("client total stream bytes = %lu\n",
+                   stats.Recv.TotalStreamBytes);
+        }
+
+        printf("\nqclient main loop\n");
+
+        if (client.conn == NULL) {
+            printf("client.conn is NULL\n");
+        } else {
+            printf("client.conn is not NULL\n");
+        }
+
+        if (client.stream == NULL) {
+            printf("client.stream is NULL\n");
+        } else {
+            QUIC_UINT62 id = 0;
+            int result = get_stream_id(client.MsQuic, client.stream, &id);
+
+            printf("client.stream is not NULL, id = %lu\n", id);
+        }
         sleep(3);
     }
 }

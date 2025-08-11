@@ -1,4 +1,5 @@
 #include "common.h"
+#include "msquic.h"
 
 int get_connection_address(const QUIC_API_TABLE *msquic, HQUIC conn, char *buf,
                            size_t buflen) {
@@ -33,4 +34,32 @@ int get_connection_address(const QUIC_API_TABLE *msquic, HQUIC conn, char *buf,
         return -1;
     }
     return 0;
+}
+
+int get_stream_id(const QUIC_API_TABLE *msquic, HQUIC stream, QUIC_UINT62 *id) {
+    if (!msquic) {
+        return -1;
+    }
+
+    if (!stream) {
+        return -1;
+    }
+
+    uint32_t id_len = sizeof(QUIC_UINT62);
+
+    QUIC_STATUS status =
+        msquic->GetParam(stream, QUIC_PARAM_STREAM_ID, &id_len, &id);
+    if (QUIC_FAILED(status)) {
+        return -1;
+    }
+    QUIC_STATISTICS stats;
+
+    return 0;
+}
+
+int get_conn_stats(const QUIC_API_TABLE *msquic, HQUIC conn,
+                   QUIC_STATISTICS *stats) {
+    uint32_t stats_len = sizeof(QUIC_STATISTICS);
+    return msquic->GetParam(conn, QUIC_PARAM_CONN_STATISTICS, &stats_len,
+                            stats);
 }

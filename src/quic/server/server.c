@@ -2,6 +2,7 @@
 #include <netinet/in.h>
 #include <stdio.h>
 
+#include "../common.h"
 #include "server.h"
 
 #define PORT 9977
@@ -26,7 +27,78 @@ void quicserver_run(QuicServer *server) {
 
     // Keep the server running
     while (server->running) {
-        printf("server is still running\n");
+        printf("\nqserver main loop\n");
+
+        for (uint32_t i = 0; i < server->client_count; i++) {
+            // check NULL pointer
+            ClientConn *client = server->clients[i];
+            if (!client) {
+                printf("client conn is NULL at idx %u\n", i);
+                continue;
+            }
+
+            // check if client has replied to initial message
+            if (client->hostname == NULL) {
+                printf("client conn at idx %u does not have hostname yet\n", i);
+                continue;
+            }
+
+            QUIC_STATISTICS stats = {0};
+            int result = get_conn_stats(server->MsQuic, client->conn, &stats);
+            if (QUIC_FAILED(result)) {
+                printf("get_conn_stats failed, returned %d\n", result);
+            }
+
+            QUIC_UINT62 id;
+            result = get_stream_id(server->MsQuic, client->state_stream, &id);
+
+            printf("client total stream bytes = %lu, client stream id = %lu, "
+                   "client stream = [%p]\n",
+                   stats.Send.TotalStreamBytes, id, client->state_stream);
+
+            // check if client is waiting on a reply message
+            if (client->state_waiting > 0) {
+                printf("[%s]: waiting on reply, not polling\n",
+                       client->hostname);
+                continue;
+            }
+
+            if (!client->conn) {
+                printf("[%s]: conn is NULL\n", client->hostname);
+                continue;
+            }
+            if (!client->state_stream) {
+                printf("[%s]: state stream is NULL\n", client->hostname);
+                continue;
+            }
+
+            req_msg *msg = calloc(1, sizeof(req_msg));
+            msg->type = REQ_MSG_DATA;
+            msg->req_data_msg.dummy = 69;
+
+            QUIC_BUFFER *req_buf = malloc(sizeof(QUIC_BUFFER));
+            req_buf->Buffer = (uint8_t *)msg;
+            req_buf->Length = sizeof(req_msg);
+
+            // send the request msg
+            QUIC_STATUS status = server->MsQuic->StreamSend(
+                client->state_stream, req_buf, 1, QUIC_SEND_FLAG_NONE, req_buf);
+            if (QUIC_FAILED(status)) {
+                printf("qserver failed to send REQ_MSG_DATA over stream, "
+                       "status = %u\n",
+                       status);
+                free(req_buf);
+                free(msg);
+                continue;
+            }
+
+            // set the waiting flag
+            client->state_waiting = 1;
+
+            printf("[%s]: sent request data message successfully\n",
+                   client->hostname);
+        }
+
         sleep(10);
     }
 

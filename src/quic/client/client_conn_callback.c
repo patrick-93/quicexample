@@ -1,8 +1,10 @@
+#include "../common.h"
 #include "client.h"
 
 QUIC_STATUS client_conn_callback(HQUIC conn, void *ctx,
                                  QUIC_CONNECTION_EVENT *event) {
 
+    printf("\nclient_conn_callback: fired, event.Type = %d\n", event->Type);
     QuicClient *client = (QuicClient *)ctx;
     if (!client) {
         printf("client_conn_callback: failed to cast ctx to QuicClient*\n");
@@ -16,12 +18,23 @@ QUIC_STATUS client_conn_callback(HQUIC conn, void *ctx,
     }
 
     switch (event->Type) {
+
+    case QUIC_CONNECTION_EVENT_PEER_STREAM_STARTED:
+        printf("[conn][%p] Server started new stream: [%p]\n", conn,
+               event->PEER_STREAM_STARTED.Stream);
+        client->MsQuic->SetCallbackHandler(event->PEER_STREAM_STARTED.Stream,
+                                           client_stream_callback, client);
+        client->stream = event->PEER_STREAM_STARTED.Stream;
+        QUIC_UINT62 id = 0;
+        int result = get_stream_id(client->MsQuic, client->stream, &id);
+        printf("client_conn_callback: stream id = %lu\n", id);
+        break;
     case QUIC_CONNECTION_EVENT_CONNECTED:
         //
         // The handshake has completed for the connection.
         //
         printf("[conn][%p] Connected\n", conn);
-        ClientSend(client, conn);
+        // ClientSend(client, conn);
         break;
     case QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_TRANSPORT:
         //
@@ -76,6 +89,7 @@ QUIC_STATUS client_conn_callback(HQUIC conn, void *ctx,
                event->IDEAL_PROCESSOR_CHANGED.PartitionIndex);
         break;
     default:
+        printf("client_conn_callback: unhandled event type: %d\n", event->Type);
         break;
     }
     return QUIC_STATUS_SUCCESS;
