@@ -59,8 +59,6 @@ QUIC_STATUS client_stream_callback(HQUIC stream, void *ctx,
                 continue;
             }
 
-            client->MsQuic->StreamReceiveComplete(stream, TRUE);
-
             status = client->MsQuic->StreamSend(stream, reply_buf, 1,
                                                 QUIC_SEND_FLAG_NONE, reply_buf);
             if (QUIC_FAILED(status)) {
@@ -72,6 +70,9 @@ QUIC_STATUS client_stream_callback(HQUIC stream, void *ctx,
             printf("client_stream_callback: StreamSend returned status %u\n",
                    status);
         }
+
+        client->MsQuic->StreamReceiveComplete(stream,
+                                              event->RECEIVE.TotalBufferLength);
         break;
 
     case QUIC_STREAM_EVENT_SEND_COMPLETE:

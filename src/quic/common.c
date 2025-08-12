@@ -63,3 +63,15 @@ int get_conn_stats(const QUIC_API_TABLE *msquic, HQUIC conn,
     return msquic->GetParam(conn, QUIC_PARAM_CONN_STATISTICS, &stats_len,
                             stats);
 }
+
+int get_bidi_stream_count(const QUIC_API_TABLE *msquic, HQUIC conn,
+                          uint16_t *count) {
+
+    uint32_t sz = sizeof(count);
+    QUIC_STATUS status = msquic->GetParam(
+        conn, QUIC_PARAM_CONN_LOCAL_BIDI_STREAM_COUNT, &sz, count);
+    if (QUIC_FAILED(status)) {
+        return status;
+    }
+    return 0;
+}

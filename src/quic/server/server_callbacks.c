@@ -184,21 +184,24 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC stream, void *ctx,
                        count);
             }
         }
-        // stream_ctx->server->MsQuic->StreamReceiveComplete(stream, TRUE);
+        stream_ctx->server->MsQuic->StreamReceiveComplete(
+            stream, event->RECEIVE.TotalBufferLength);
         break;
 
     case QUIC_STREAM_EVENT_SEND_COMPLETE:
         printf("stream_callback: Stream send complete, canceled status = %u\n",
                event->SEND_COMPLETE.Canceled);
 
-        status =
-            stream_ctx->server->MsQuic->StreamReceiveSetEnabled(stream, TRUE);
-        printf("status after StreamREceiveSetEnabled: %u\n", status);
-        if (QUIC_FAILED(status)) {
-            printf("client_stream_callback: StreamReceiveSetEnabled failed, "
-                   "status = %u\n",
-                   status);
-        }
+        /*
+status =
+stream_ctx->server->MsQuic->StreamReceiveSetEnabled(stream, TRUE);
+printf("status after StreamREceiveSetEnabled: %u\n", status);
+if (QUIC_FAILED(status)) {
+printf("client_stream_callback: StreamReceiveSetEnabled failed, "
+   "status = %u\n",
+   status);
+}
+        */
 
         // free the malloc'ed buffer created in event QUIC_STREAM_EVENT_RECEIVE
         // if it's not null
@@ -248,8 +251,29 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC stream, void *ctx,
         }
         break;
 
+    case QUIC_STREAM_EVENT_PEER_RECEIVE_ABORTED:
+        printf("stream_callback: |UNHANDLED| stream peer receive aborted\n");
+        break;
+
+    case QUIC_STREAM_EVENT_SEND_SHUTDOWN_COMPLETE:
+        printf("stream_callback: |UNHANDLED| send shutdown complete\n");
+        break;
+
+    case QUIC_STREAM_EVENT_PEER_ACCEPTED:
+        printf("stream_callback: |UNHANDLED| peer accepted\n");
+        break;
+
+    case QUIC_STREAM_EVENT_CANCEL_ON_LOSS:
+        printf("stream_callback: |UNHANDLED| cancel on loss\n");
+        break;
+
+    case QUIC_STREAM_EVENT_IDEAL_SEND_BUFFER_SIZE:
+        printf("stream_callback: ideal send buffer size event\n");
+        break;
+
     default:
-        printf("stream_callback: unhandled event type: %d\n", event->Type);
+        printf("stream_callback: |UNHANDLED| unhandled event type: %d\n",
+               event->Type);
         break;
     }
 

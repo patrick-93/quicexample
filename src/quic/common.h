@@ -11,6 +11,8 @@ int get_stream_id(const QUIC_API_TABLE *msquic, HQUIC stream, QUIC_UINT62 *id);
 int get_conn_stats(const QUIC_API_TABLE *msquic, HQUIC conn,
                    QUIC_STATISTICS *stats);
 
+int get_bidi_stream_count(const QUIC_API_TABLE *, HQUIC, uint16_t *);
+
 enum REQ_MSG_TYPE { REQ_MSG_HOSTNAME, REQ_MSG_DATA };
 typedef uint32_t REQ_MSG_TYPE;
 
