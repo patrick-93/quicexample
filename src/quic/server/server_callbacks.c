@@ -188,7 +188,8 @@ QUIC_STATUS QUIC_API stream_callback(HQUIC stream, void *ctx,
         break;
 
     case QUIC_STREAM_EVENT_SEND_COMPLETE:
-        printf("stream_callback: Stream send complete\n");
+        printf("stream_callback: Stream send complete, canceled status = %u\n",
+               event->SEND_COMPLETE.Canceled);
 
         status =
             stream_ctx->server->MsQuic->StreamReceiveSetEnabled(stream, TRUE);

@@ -219,6 +219,7 @@ void quicserver_cleanup(QuicServer *server) {
     }
 }
 
+// this is the server main function
 int main(void) {
     QuicServer *server = new_quicserver();
     if (!server) {

@@ -8,6 +8,7 @@
 
 uint32_t SendBufferLength = 100;
 
+// this is the client main function
 int main(void) {
     // create client
     QuicClient client = {0};
